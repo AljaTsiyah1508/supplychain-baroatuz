@@ -8,8 +8,16 @@ const {
   positiveInt,
 } = require("../utils/helpers");
 
-// Urutan status. Status hanya boleh maju, tidak boleh mundur.
 const STATUS_ORDER = ["pending", "approved", "received"];
+
+// Alur PO (status hanya boleh maju satu langkah):
+//   pending  → approved : disetujui manager / admin
+//   approved → received : barang diterima di gudang oleh gudang / admin
+// Pembuat PO (purchasing) tidak boleh menyetujui / menerima PO sendiri.
+const TRANSITIONS = {
+  "pending>approved": ["admin", "manager"],
+  "approved>received": ["admin", "gudang"],
+};
 
 // ======================================================
 // CREATE PURCHASE ORDER (support barang baru)
@@ -90,8 +98,22 @@ exports.updateStatusPurchaseOrder = handle("Update status PO", async (req, res) 
     if (po.status === "received") {
       throw new HttpError(400, "PO ini sudah diterima, status tidak bisa diubah");
     }
-    if (STATUS_ORDER.indexOf(status) < STATUS_ORDER.indexOf(po.status)) {
-      throw new HttpError(400, `Status tidak bisa mundur dari ${po.status} ke ${status}`);
+    const allowedRoles = TRANSITIONS[`${po.status}>${status}`];
+    if (!allowedRoles) {
+      throw new HttpError(
+        400,
+        po.status === "pending" && status === "received"
+          ? "PO harus disetujui (approved) dulu sebelum diterima"
+          : `Status tidak bisa diubah dari ${po.status} ke ${status}`,
+      );
+    }
+    if (!allowedRoles.includes(req.user.role)) {
+      throw new HttpError(
+        403,
+        status === "approved"
+          ? "Hanya manager atau admin yang bisa menyetujui PO"
+          : "Hanya petugas gudang atau admin yang bisa menerima barang",
+      );
     }
 
     await conn.query("UPDATE purchase_order SET status = ? WHERE id = ?", [status, id]);

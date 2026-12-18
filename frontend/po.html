@@ -780,9 +780,13 @@
         return `<span class="bg-emerald-50 text-emerald-600 border border-emerald-100 px-3 py-1 rounded-full text-xs font-semibold">Received</span>`;
       }
 
-      function canUpdateStatus() {
-        // Purchasing tidak bisa ubah status — hanya manajer, gudang, admin
-        return role === "admin" || role === "manager" || role === "gudang";
+      // Tombol hanya muncul kalau role ini boleh memajukan status PO tersebut:
+      //   pending  → approved : manager / admin
+      //   approved → received : gudang / admin
+      function canUpdateStatus(status) {
+        if (status === "pending") return role === "admin" || role === "manager";
+        if (status === "approved") return role === "admin" || role === "gudang";
+        return false;
       }
 
       function renderTable(data) {
@@ -803,7 +807,7 @@
               <td class="px-6 py-4">${getStatusBadge(item.status)}</td>
               <td class="px-6 py-4 text-center">
                 ${
-                  canUpdateStatus()
+                  canUpdateStatus(item.status)
                     ? `<button onclick="updateStatus(${item.id}, '${item.status}')"
                        class="bg-slate-900 hover:bg-black text-white px-4 py-2 rounded-xl text-xs transition">
                        Update Status
@@ -1121,37 +1125,17 @@
       function updateStatus(id, currentStatus) {
         editingId = id;
 
-        // Reset semua radio: enable dulu
+        // Hanya status berikutnya yang bisa dipilih
+        const next = currentStatus === "pending" ? "approved" : "received";
         document.querySelectorAll("input[name='statusRadio']").forEach((r) => {
-          r.disabled = false;
-          r.checked = r.value === currentStatus;
+          r.disabled = r.value !== next;
+          r.checked = r.value === next;
         });
+        document.getElementById("statusModalSubtitle").textContent =
+          next === "approved"
+            ? "Setujui purchase order ini (approved)"
+            : "Konfirmasi barang sudah diterima di gudang (received)";
 
-        // Manager: hanya bisa set "approved"
-        if (role === "manager") {
-          document
-            .querySelectorAll("input[name='statusRadio']")
-            .forEach((r) => {
-              r.disabled = r.value !== "approved";
-            });
-          document.getElementById("statusModalSubtitle").textContent =
-            "Kamu hanya bisa menyetujui PO (approved)";
-        }
-        // Gudang: hanya bisa set "received"
-        else if (role === "gudang") {
-          document
-            .querySelectorAll("input[name='statusRadio']")
-            .forEach((r) => {
-              r.disabled = r.value !== "received";
-            });
-          document.getElementById("statusModalSubtitle").textContent =
-            "Kamu hanya bisa konfirmasi penerimaan (received)";
-        }
-        // Admin: semua bisa
-        else {
-          document.getElementById("statusModalSubtitle").textContent =
-            "Ubah status purchase order";
-        }
 
         document.getElementById("statusModal").classList.add("open");
       }
@@ -1168,10 +1152,6 @@
         if (!status) return alert("Pilih status terlebih dahulu");
 
         // Guard: double-check di frontend sebelum kirim ke API
-        if (role === "manager" && status !== "approved")
-          return alert("Manager hanya bisa set status approved");
-        if (role === "gudang" && status !== "received")
-          return alert("Gudang hanya bisa set status received");
 
         try {
           const res = await fetch(`${API_URL}/${editingId}`, {

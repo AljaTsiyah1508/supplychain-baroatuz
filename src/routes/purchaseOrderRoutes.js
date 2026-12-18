@@ -28,7 +28,7 @@ router.get(
 router.put(
   "/:id",
   auth,
-  checkRole("admin", "manager", "purchasing"),
+  checkRole("admin", "manager", "gudang"),
   purchaseOrderController.updateStatusPurchaseOrder,
 );
 
