@@ -805,6 +805,13 @@
     </div>
 
     <script>
+      // Escape teks sebelum dimasukkan ke innerHTML (cegah XSS)
+      function esc(v) {
+        return String(v ?? "").replace(/[&<>"']/g, (c) => ({
+          "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+        })[c]);
+      }
+
       const BASE_URL = "";
       const token = localStorage.getItem("token");
       const role = localStorage.getItem("role");
@@ -973,17 +980,17 @@
             (row, i) => `
           <tr class="border-t border-slate-100 hover:bg-slate-50">
             <td class="px-6 py-4 text-sm text-slate-500">${i + 1}</td>
-            <td class="px-6 py-4 text-sm font-medium text-slate-800">${row.nama_barang || "-"}</td>
+            <td class="px-6 py-4 text-sm font-medium text-slate-800">${esc(row.nama_barang || "-")}</td>
             <td class="px-6 py-4 text-sm text-slate-600">
               <span class="inline-flex items-center gap-1">
                 <span class="material-symbols-outlined text-[14px] text-slate-400">warehouse</span>
-                ${row.nama_gudang_asal || "-"}
+                ${esc(row.nama_gudang_asal || "-")}
               </span>
             </td>
             <td class="px-6 py-4 text-sm text-slate-600">
               <span class="inline-flex items-center gap-1">
                 <span class="material-symbols-outlined text-[14px] text-blue-400">warehouse</span>
-                ${row.nama_gudang_tujuan || "-"}
+                ${esc(row.nama_gudang_tujuan || "-")}
               </span>
             </td>
             <td class="px-6 py-4 text-sm font-semibold text-slate-800">${row.qty || 0}</td>
@@ -1063,10 +1070,10 @@
           let html = filtered
             .map(
               (i) =>
-                `<div class="combo-item" onclick="${onSelect}(${i.id},'${(i[labelKey] || "").replace(/'/g, "\\'")}')">
+                `<div class="combo-item" onclick="${onSelect}(${i.id},'${esc((i[labelKey] || "").replace(/'/g, "\\'"))}')">
               <span class="material-symbols-outlined text-[16px] text-slate-400">${iconName}</span>
-              <span>${i[labelKey]}</span>
-              ${i._sub ? `<span class="combo-item-sub">${i._sub}</span>` : ""}
+              <span>${esc(i[labelKey])}</span>
+              ${i._sub ? `<span class="combo-item-sub">${esc(i._sub)}</span>` : ""}
             </div>`,
             )
             .join("");

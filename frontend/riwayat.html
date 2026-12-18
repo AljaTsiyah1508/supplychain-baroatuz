@@ -332,6 +332,13 @@
     </div>
 
     <script>
+      // Escape teks sebelum dimasukkan ke innerHTML (cegah XSS)
+      function esc(v) {
+        return String(v ?? "").replace(/[&<>"']/g, (c) => ({
+          "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+        })[c]);
+      }
+
       const API_URL = "/riwayat";
       const token = localStorage.getItem("token");
       const role = localStorage.getItem("role");
@@ -426,8 +433,8 @@
           tbody.innerHTML += `
             <tr class="border-b border-slate-100 hover:bg-slate-50">
               <td class="px-6 py-4">${getBadge(item.tipe)}</td>
-              <td class="px-6 py-4 font-semibold">${item.nama_barang || "-"}</td>
-              <td class="px-6 py-4">${item.keterangan || "-"}</td>
+              <td class="px-6 py-4 font-semibold">${esc(item.nama_barang || "-")}</td>
+              <td class="px-6 py-4">${esc(item.keterangan || "-")}</td>
               <td class="px-6 py-4 font-bold">${item.qty || 0}</td>
               <td class="px-6 py-4">${item.tanggal ? new Date(item.tanggal).toLocaleDateString("id-ID") : "-"}</td>
             </tr>`;

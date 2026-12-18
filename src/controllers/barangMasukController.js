@@ -1,9 +1,17 @@
 const db = require("../config/database");
+const {
+  withTransaction,
+  syncBarangStok,
+  tambahStok,
+  handle,
+  HttpError,
+  positiveInt,
+} = require("../utils/helpers");
 
 // ======================================
-// CREATE BARANG MASUK + SYNC STOK
+// CREATE BARANG MASUK + TAMBAH STOK
 // ======================================
-exports.createBarangMasuk = (req, res) => {
+exports.createBarangMasuk = handle("Insert barang masuk", async (req, res) => {
   const {
     po_id,
     barang_id,
@@ -11,170 +19,75 @@ exports.createBarangMasuk = (req, res) => {
     kategori_id,
     gudang_id,
     supplier_id,
-    qty,
     satuan,
     tanggal,
     catatan,
   } = req.body;
+  const qty = positiveInt(req.body.qty);
 
-  // VALIDASI
-  if (!gudang_id || !qty) {
-    return res.status(400).json({ message: "Gudang dan qty wajib diisi" });
-  }
-  if (!barang_id && !nama_barang) {
-    return res.status(400).json({ message: "Barang wajib diisi" });
-  }
+  if (!gudang_id) throw new HttpError(400, "Gudang wajib diisi");
+  if (!qty) throw new HttpError(400, "Qty harus angka bulat lebih dari 0");
+  if (!barang_id && !nama_barang) throw new HttpError(400, "Barang wajib diisi");
 
-  function prosesInsert(finalBarangId) {
-    const tgl = tanggal || new Date().toISOString().slice(0, 10);
+  const tgl = tanggal || new Date().toISOString().slice(0, 10);
 
-    const sqlMasuk = `
-      INSERT INTO barang_masuk
-      (po_id, barang_id, gudang_id, supplier_id, qty, satuan, tanggal, catatan)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-    `;
+  const finalBarangId = await withTransaction(async (conn) => {
+    // Cari / buat barang
+    let id = barang_id ? Number(barang_id) : null;
+    if (!id) {
+      const [rows] = await conn.query(
+        "SELECT id FROM barang WHERE nama_barang = ? LIMIT 1",
+        [nama_barang],
+      );
+      if (rows.length) {
+        id = rows[0].id;
+      } else {
+        const [ins] = await conn.query(
+          "INSERT INTO barang (nama_barang, kategori_id, supplier_id, stok) VALUES (?, ?, ?, 0)",
+          [nama_barang, kategori_id || null, supplier_id || null],
+        );
+        id = ins.insertId;
+      }
+    }
 
-    db.query(
-      sqlMasuk,
-      [
-        po_id || null,
-        finalBarangId,
-        gudang_id,
-        supplier_id || null,
-        qty,
-        satuan || null,
-        tgl,
-        catatan || null,
-      ],
-      (err, result) => {
-        if (err) {
-          console.error("INSERT BARANG MASUK ERROR:", err);
-          return res.status(500).json({ message: "Gagal insert barang masuk" });
-        }
-
-        // UPDATE / INSERT STOK GUDANG
-        const sqlStok = `
-          INSERT INTO stok_gudang (barang_id, gudang_id, stok)
-          VALUES (?, ?, ?)
-          ON DUPLICATE KEY UPDATE stok = stok + VALUES(stok)
-        `;
-
-        db.query(sqlStok, [finalBarangId, gudang_id, qty], (errStok) => {
-          if (errStok) {
-            console.error("UPDATE STOK GUDANG ERROR:", errStok);
-            return res
-              .status(500)
-              .json({ message: "Gagal update stok gudang" });
-          }
-
-          // SYNC stok ke tabel barang
-          const syncSql = `
-            UPDATE barang
-            SET stok = (
-              SELECT COALESCE(SUM(stok), 0)
-              FROM stok_gudang
-              WHERE barang_id = ?
-            )
-            WHERE id = ?
-          `;
-
-          db.query(syncSql, [finalBarangId, finalBarangId], (errSync) => {
-            if (errSync) {
-              console.error("ERROR SYNC BARANG STOK:", errSync);
-            }
-
-            res.json({
-              message: "Barang masuk berhasil ditambahkan",
-              data: {
-                barang_id: finalBarangId,
-                gudang_id,
-                supplier_id: supplier_id || null,
-                qty,
-              },
-            });
-          });
-        });
-      },
+    // Update kategori/supplier kalau dikirim
+    const [upd] = await conn.query(
+      `UPDATE barang
+       SET kategori_id = COALESCE(?, kategori_id),
+           supplier_id = COALESCE(?, supplier_id)
+       WHERE id = ?`,
+      [kategori_id || null, supplier_id || null, id],
     );
-  }
+    if (upd.affectedRows === 0) throw new HttpError(404, "Barang tidak ditemukan");
 
-  // ==================== AUTO CREATE / UPDATE BARANG ====================
-  if (!barang_id) {
-    // === Barang baru atau pencarian berdasarkan nama ===
-    db.query(
-      `SELECT id FROM barang WHERE nama_barang = ? LIMIT 1`,
-      [nama_barang],
-      (err, rows) => {
-        if (err) {
-          console.error(err);
-          return res.status(500).json({ message: "Database error" });
-        }
+    await conn.query(
+      `INSERT INTO barang_masuk
+       (po_id, barang_id, gudang_id, supplier_id, qty, satuan, tanggal, catatan)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      [po_id || null, id, gudang_id, supplier_id || null, qty, satuan || null, tgl, catatan || null],
+    );
 
-        if (rows.length > 0) {
-          // Barang sudah ada → update kategori & supplier
-          db.query(
-            `
-            UPDATE barang
-            SET
-              kategori_id = COALESCE(?, kategori_id),
-              supplier_id = COALESCE(?, supplier_id)
-            WHERE id = ?
-            `,
-            [kategori_id || null, supplier_id || null, rows[0].id],
-            (errUpdate) => {
-              if (errUpdate)
-                console.error("ERROR UPDATE KATEGORI/SUPPLIER:", errUpdate);
-              prosesInsert(rows[0].id);
-            },
-          );
-        } else {
-          // Buat barang baru
-          db.query(
-            `
-            INSERT INTO barang
-            (nama_barang, kategori_id, supplier_id, stok)
-            VALUES (?, ?, ?, 0)
-            `,
-            [nama_barang, kategori_id || null, supplier_id || null],
-            (err, result) => {
-              if (err) {
-                console.error(err);
-                return res
-                  .status(500)
-                  .json({ message: "Gagal membuat barang baru" });
-              }
-              prosesInsert(result.insertId);
-            },
-          );
-        }
-      },
-    );
-  } else {
-    // === Barang dipilih dari dropdown (barang_id ada) ===
-    db.query(
-      `
-      UPDATE barang
-      SET
-        kategori_id = COALESCE(?, kategori_id),
-        supplier_id = COALESCE(?, supplier_id)
-      WHERE id = ?
-      `,
-      [kategori_id || null, supplier_id || null, Number(barang_id)],
-      (errUpdate) => {
-        if (errUpdate) {
-          console.error("ERROR UPDATE KATEGORI/SUPPLIER:", errUpdate);
-        }
-        prosesInsert(Number(barang_id));
-      },
-    );
-  }
-};
+    await tambahStok(conn, id, gudang_id, qty);
+    await syncBarangStok(conn, id);
+    return id;
+  });
+
+  res.json({
+    message: "Barang masuk berhasil ditambahkan",
+    data: {
+      barang_id: finalBarangId,
+      gudang_id,
+      supplier_id: supplier_id || null,
+      qty,
+    },
+  });
+});
 
 // ======================================
 // GET ALL BARANG MASUK
 // ======================================
-exports.getBarangMasuk = (req, res) => {
-  const sql = `
+exports.getBarangMasuk = handle("Mengambil barang masuk", async (req, res) => {
+  const [rows] = await db.query(`
     SELECT
       barang_masuk.*,
       barang.nama_barang,
@@ -185,13 +98,6 @@ exports.getBarangMasuk = (req, res) => {
     LEFT JOIN gudang ON barang_masuk.gudang_id = gudang.id
     LEFT JOIN suppliers ON barang_masuk.supplier_id = suppliers.id
     ORDER BY barang_masuk.id DESC
-  `;
-
-  db.query(sql, (err, results) => {
-    if (err) {
-      console.error("GET BARANG MASUK ERROR:", err);
-      return res.status(500).json({ message: "Gagal mengambil barang masuk" });
-    }
-    res.json(results);
-  });
-};
+  `);
+  res.json(rows);
+});

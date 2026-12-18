@@ -656,6 +656,13 @@
     </div>
 
     <script>
+      // Escape teks sebelum dimasukkan ke innerHTML (cegah XSS)
+      function esc(v) {
+        return String(v ?? "").replace(/[&<>"']/g, (c) => ({
+          "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+        })[c]);
+      }
+
       const API_URL = "/purchase-order";
       const SUPPLIER_URL = "/supplier";
       const BARANG_URL = "/barang";
@@ -789,9 +796,9 @@
           tbody.innerHTML += `
             <tr class="border-b border-slate-100 hover:bg-slate-50">
               <td class="px-6 py-4 font-bold">#PO-${item.id}</td>
-              <td class="px-6 py-4">${item.nama_supplier || "-"}</td>
-              <td class="px-6 py-4">${item.nama_barang || "-"}</td>
-              <td class="px-6 py-4">${item.nama_gudang || "-"}</td>
+              <td class="px-6 py-4">${esc(item.nama_supplier || "-")}</td>
+              <td class="px-6 py-4">${esc(item.nama_barang || "-")}</td>
+              <td class="px-6 py-4">${esc(item.nama_gudang || "-")}</td>
               <td class="px-6 py-4 font-semibold">${item.qty || 0}</td>
               <td class="px-6 py-4">${getStatusBadge(item.status)}</td>
               <td class="px-6 py-4 text-center">
@@ -864,9 +871,9 @@
         let html = filtered
           .map(
             (i) => `
-          <div class="combo-item" onclick="pilihSupplier(${i.id}, '${(i.nama_supplier || "").replace(/'/g, "\\'")}')">
+          <div class="combo-item" onclick="pilihSupplier(${i.id}, '${esc((i.nama_supplier || "").replace(/'/g, "\\'"))}')">
             <span class="material-symbols-outlined text-[18px]">local_shipping</span>
-            ${i.nama_supplier}
+            ${esc(i.nama_supplier)}
           </div>`,
           )
           .join("");
@@ -880,9 +887,9 @@
           if (!exactMatch) {
             html += `
               <div class="combo-item add-new"
-                onclick="pilihSupplierBaru('${keyword.replace(/'/g, "\\'")}')">
+                onclick="pilihSupplierBaru('${esc(keyword.replace(/'/g, "\\'"))}')">
                 <span class="material-symbols-outlined text-[18px]">add_circle</span>
-                Tambah "${keyword}"
+                Tambah "${esc(keyword)}"
               </div>`;
           }
         }
@@ -939,9 +946,9 @@
           let html = filtered
             .map(
               (b) => `
-            <div class="combo-item" onclick="pilihBarang(${b.id}, '${(b.nama_barang || "").replace(/'/g, "\\'")}')">
+            <div class="combo-item" onclick="pilihBarang(${b.id}, '${esc((b.nama_barang || "").replace(/'/g, "\\'"))}')">
               <span class="material-symbols-outlined text-[18px]">inventory_2</span>
-              ${b.nama_barang}
+              ${esc(b.nama_barang)}
             </div>`,
             )
             .join("");
@@ -1005,9 +1012,9 @@
         let html = filtered
           .map(
             (i) => `
-          <div class="combo-item" onclick="pilihGudang(${i.id}, '${(i.nama_gudang || "").replace(/'/g, "\\'")}')">
+          <div class="combo-item" onclick="pilihGudang(${i.id}, '${esc((i.nama_gudang || "").replace(/'/g, "\\'"))}')">
             <span class="material-symbols-outlined text-[18px]">warehouse</span>
-            ${i.nama_gudang}
+            ${esc(i.nama_gudang)}
           </div>`,
           )
           .join("");
@@ -1021,9 +1028,9 @@
           if (!exactMatch) {
             html += `
               <div class="combo-item add-new"
-                onclick="pilihGudangBaru('${keyword.replace(/'/g, "\\'")}')">
+                onclick="pilihGudangBaru('${esc(keyword.replace(/'/g, "\\'"))}')">
                 <span class="material-symbols-outlined text-[18px]">add_circle</span>
-                Tambah "${keyword}"
+                Tambah "${esc(keyword)}"
               </div>`;
           }
         }

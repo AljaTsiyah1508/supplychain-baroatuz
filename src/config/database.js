@@ -1,21 +1,20 @@
 // src/config/database.js
-
+require("dotenv").config();
 const mysql = require("mysql2");
 
-const db = mysql.createPool({
+const pool = mysql.createPool({
   host: process.env.DB_HOST || "localhost",
-  port: process.env.DB_PORT || 3306,
+  port: Number(process.env.DB_PORT) || 3306,
   user: process.env.DB_USER || "root",
   password: process.env.DB_PASSWORD || "",
   database: process.env.DB_NAME || "supplychain_baroatuz",
-
   waitForConnections: true,
   connectionLimit: 10,
   queueLimit: 0,
 });
 
 // Test koneksi
-db.getConnection((err, connection) => {
+pool.getConnection((err, connection) => {
   if (err) {
     console.error("❌ Database Connection Failed:", err.message);
   } else {
@@ -27,4 +26,5 @@ db.getConnection((err, connection) => {
   }
 });
 
-module.exports = db;
+// Semua controller memakai versi promise (async/await)
+module.exports = pool.promise();

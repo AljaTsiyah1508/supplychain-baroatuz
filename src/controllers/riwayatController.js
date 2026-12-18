@@ -1,6 +1,7 @@
 const db = require("../config/database");
+const { handle } = require("../utils/helpers");
 
-exports.getRiwayat = (req, res) => {
+exports.getRiwayat = handle("Mengambil riwayat", async (req, res) => {
   const sql = `
 
     SELECT
@@ -80,11 +81,6 @@ exports.getRiwayat = (req, res) => {
 
   `;
 
-  db.query(sql, (err, results) => {
-    if (err) {
-      return res.status(500).json(err);
-    }
-
-    res.json(results);
-  });
-};
+  const [rows] = await db.query(sql);
+  res.json(rows);
+});

@@ -417,6 +417,13 @@
     </div>
 
     <script>
+      // Escape teks sebelum dimasukkan ke innerHTML (cegah XSS)
+      function esc(v) {
+        return String(v ?? "").replace(/[&<>"']/g, (c) => ({
+          "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+        })[c]);
+      }
+
       const token = localStorage.getItem("token");
       const role = localStorage.getItem("role");
       const name = localStorage.getItem("name");
@@ -530,7 +537,7 @@
           tbody.innerHTML += `
             <tr class="border-b border-slate-100">
               <td class="px-6 py-5">
-                <h3 class="font-bold text-slate-800">${item.nama_barang}</h3>
+                <h3 class="font-bold text-slate-800">${esc(item.nama_barang)}</h3>
                 <p class="text-sm text-slate-400">SKU-${item.id}</p>
               </td>
               <td class="px-6 py-5">

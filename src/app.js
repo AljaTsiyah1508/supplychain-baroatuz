@@ -18,6 +18,11 @@ const riwayatRoutes = require("./routes/riwayatRoutes");
 const laporanRoutes = require("./routes/laporanRoutes");
 const kategoriRoutes = require("./routes/kategoriRoutes");
 
+if (!process.env.JWT_SECRET) {
+  console.error("❌ JWT_SECRET belum diisi di .env");
+  process.exit(1);
+}
+
 const app = express();
 const swaggerUi = require("swagger-ui-express");
 const swaggerSpec = require("./swagger");
@@ -47,12 +52,21 @@ app.use("/riwayat", riwayatRoutes);
 app.use("/laporan", laporanRoutes);
 app.use("/kategori", kategoriRoutes);
 
-app.get("/", (req, res) => {
-  res.json({ message: "Backend Supply Chain - Auth API" });
+// Endpoint tidak ditemukan
+app.use((req, res) => {
+  res.status(404).json({ message: "Endpoint tidak ditemukan" });
+});
+
+// JSON body rusak / error lain yang tidak tertangani
+app.use((err, req, res, next) => {
+  if (err.type === "entity.parse.failed") {
+    return res.status(400).json({ message: "Format JSON tidak valid" });
+  }
+  console.error("UNHANDLED ERROR:", err);
+  res.status(500).json({ message: "Server error" });
 });
 
 const PORT = process.env.PORT || 5000;
 app.listen(PORT, () => {
   console.log(`✅ Server running on port ${PORT}`);
-  console.log(`JWT_SECRET loaded: ${!!process.env.JWT_SECRET}`);
 });

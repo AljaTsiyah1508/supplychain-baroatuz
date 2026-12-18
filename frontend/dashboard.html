@@ -372,6 +372,13 @@
     </div>
 
     <script>
+      // Escape teks sebelum dimasukkan ke innerHTML (cegah XSS)
+      function esc(v) {
+        return String(v ?? "").replace(/[&<>"']/g, (c) => ({
+          "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+        })[c]);
+      }
+
       // ── AUTH ─────────────────────────────────────────────────
       const token = localStorage.getItem("token");
       const role = localStorage.getItem("role");
@@ -462,8 +469,8 @@
             const isKritis = stok <= 10;
             return `
             <tr class="hover:bg-slate-50 transition">
-              <td class="px-6 py-4 font-bold text-slate-800">${item.nama_barang}</td>
-              <td class="px-6 py-4 text-slate-500">${item.nama_kategori || "-"}</td>
+              <td class="px-6 py-4 font-bold text-slate-800">${esc(item.nama_barang)}</td>
+              <td class="px-6 py-4 text-slate-500">${esc(item.nama_kategori || "-")}</td>
               <td class="px-6 py-4 font-bold ${isKritis ? "text-red-500" : "text-slate-700"}">${stok}</td>
               <td class="px-6 py-4">
                 ${
@@ -547,7 +554,7 @@
                 </div>
                 <div class="min-w-0">
                   <h4 class="font-bold text-slate-800 text-[13px]">${item.jenis || "Aktivitas"}</h4>
-                  <p class="text-slate-500 text-[12px] leading-snug">${item.nama_barang || "-"} · ${item.qty ?? 0} unit</p>
+                  <p class="text-slate-500 text-[12px] leading-snug">${esc(item.nama_barang || "-")} · ${item.qty ?? 0} unit</p>
                   ${ket ? `<p class="text-slate-400 text-[11px]">${ket}</p>` : ""}
                   <span class="text-slate-300 text-[10px] font-semibold uppercase">${tgl}</span>
                 </div>

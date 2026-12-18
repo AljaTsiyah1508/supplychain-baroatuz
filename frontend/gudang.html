@@ -479,6 +479,13 @@
     </div>
 
     <script>
+      // Escape teks sebelum dimasukkan ke innerHTML (cegah XSS)
+      function esc(v) {
+        return String(v ?? "").replace(/[&<>"']/g, (c) => ({
+          "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+        })[c]);
+      }
+
       const API_URL = "/gudang";
       const token = localStorage.getItem("token");
       const role = localStorage.getItem("role");
@@ -648,7 +655,7 @@
                 <button data-edit="${item.id}" class="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-600 text-xs font-semibold transition border border-blue-100">
                   <span class="material-symbols-outlined text-[14px]">edit</span> Edit
                 </button>
-                <button data-hapus="${item.id}" data-name="${(item.nama_gudang || "").replace(/"/g, "&quot;")}" class="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-red-50 hover:bg-red-100 text-red-500 text-xs font-semibold transition border border-red-100">
+                <button data-hapus="${item.id}" data-name="${esc(item.nama_gudang || "")}" class="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-red-50 hover:bg-red-100 text-red-500 text-xs font-semibold transition border border-red-100">
                   <span class="material-symbols-outlined text-[14px]">delete</span> Hapus
                 </button>
               </div>`
@@ -657,8 +664,8 @@
           tbody.innerHTML += `
             <tr class="border-b border-slate-100 hover:bg-slate-50 transition">
               <td class="px-6 py-4 font-bold text-blue-600">GDG-${String(start + idx + 1).padStart(3, "0")}</td>
-              <td class="px-6 py-4 font-semibold text-slate-800">${item.nama_gudang || "-"}</td>
-              <td class="px-6 py-4 text-slate-500">${item.lokasi || "-"}</td>
+              <td class="px-6 py-4 font-semibold text-slate-800">${esc(item.nama_gudang || "-")}</td>
+              <td class="px-6 py-4 text-slate-500">${esc(item.lokasi || "-")}</td>
               <td class="px-6 py-4">
                 <div class="flex items-center gap-3">
                   <div class="w-24 h-2 bg-slate-100 rounded-full overflow-hidden">

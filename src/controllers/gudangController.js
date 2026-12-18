@@ -1,155 +1,61 @@
 const db = require("../config/database");
+const { handle, HttpError } = require("../utils/helpers");
 
 // ─────────────────────────────────────────────
 // CREATE GUDANG
 // ─────────────────────────────────────────────
-exports.createGudang = (req, res) => {
-  const { nama_gudang, lokasi, kapasitas } = req.body;
+exports.createGudang = handle("Menambah gudang", async (req, res) => {
+  const { nama_gudang, lokasi } = req.body;
+  const kapasitas = Number(req.body.kapasitas) || 0;
 
-  // VALIDASI
-  if (!nama_gudang || !lokasi) {
-    return res.status(400).json({
-      message: "Semua field wajib diisi",
-    });
-  }
+  if (!nama_gudang || !lokasi) throw new HttpError(400, "Semua field wajib diisi");
+  if (kapasitas < 0) throw new HttpError(400, "Kapasitas tidak boleh negatif");
 
-  const sql = `
-    INSERT INTO gudang
-    (
-      nama_gudang,
-      lokasi,
-      kapasitas
-    )
-    VALUES (?, ?, ?)
-  `;
-
-  db.query(
-    sql,
-    [nama_gudang, lokasi, Number(kapasitas) || 0],
-    (err, result) => {
-      if (err) {
-        console.error("CREATE GUDANG ERROR:", err);
-        return res.status(500).json({
-          message: "Gagal menambah gudang",
-        });
-      }
-
-      res.json({
-        message: "Gudang berhasil ditambahkan",
-        id: result.insertId,
-        data: {
-          id: result.insertId,
-          nama_gudang,
-          lokasi,
-          kapasitas: Number(kapasitas) || 0,
-        },
-      });
-    },
+  const [result] = await db.query(
+    "INSERT INTO gudang (nama_gudang, lokasi, kapasitas) VALUES (?, ?, ?)",
+    [nama_gudang, lokasi, kapasitas],
   );
-};
+
+  res.json({
+    message: "Gudang berhasil ditambahkan",
+    id: result.insertId,
+    data: { id: result.insertId, nama_gudang, lokasi, kapasitas },
+  });
+});
 
 // ─────────────────────────────────────────────
 // READ ALL GUDANG
 // ─────────────────────────────────────────────
-exports.getGudang = (req, res) => {
-  const sql = `
-    SELECT *
-    FROM gudang
-    ORDER BY id DESC
-  `;
-
-  db.query(sql, (err, results) => {
-    if (err) {
-      console.error("GET GUDANG ERROR:", err);
-      return res.status(500).json({
-        message: "Gagal mengambil data gudang",
-      });
-    }
-
-    res.json(results);
-  });
-};
+exports.getGudang = handle("Mengambil data gudang", async (req, res) => {
+  const [rows] = await db.query("SELECT * FROM gudang ORDER BY id DESC");
+  res.json(rows);
+});
 
 // ─────────────────────────────────────────────
 // UPDATE GUDANG
 // ─────────────────────────────────────────────
-exports.updateGudang = (req, res) => {
+exports.updateGudang = handle("Update gudang", async (req, res) => {
   const { id } = req.params;
-  const { nama_gudang, lokasi, kapasitas } = req.body;
+  const { nama_gudang, lokasi } = req.body;
+  const kapasitas = Number(req.body.kapasitas) || 0;
 
-  // VALIDASI
-  if (!nama_gudang || !lokasi) {
-    return res.status(400).json({
-      message: "Semua field wajib diisi",
-    });
-  }
+  if (!nama_gudang || !lokasi) throw new HttpError(400, "Semua field wajib diisi");
+  if (kapasitas < 0) throw new HttpError(400, "Kapasitas tidak boleh negatif");
 
-  const sql = `
-    UPDATE gudang
-    SET
-      nama_gudang = ?,
-      lokasi = ?,
-      kapasitas = ?
-    WHERE id = ?
-  `;
-
-  db.query(
-    sql,
-    [nama_gudang, lokasi, Number(kapasitas) || 0, id],
-    (err, result) => {
-      if (err) {
-        console.error("UPDATE GUDANG ERROR:", err);
-        return res.status(500).json({
-          message: "Gagal update gudang",
-        });
-      }
-
-      if (result.affectedRows === 0) {
-        return res.status(404).json({ message: "Gudang tidak ditemukan" });
-      }
-
-      res.json({
-        message: "Gudang berhasil diupdate",
-      });
-    },
+  const [result] = await db.query(
+    "UPDATE gudang SET nama_gudang = ?, lokasi = ?, kapasitas = ? WHERE id = ?",
+    [nama_gudang, lokasi, kapasitas, id],
   );
-};
+  if (result.affectedRows === 0) throw new HttpError(404, "Gudang tidak ditemukan");
+
+  res.json({ message: "Gudang berhasil diupdate" });
+});
 
 // ─────────────────────────────────────────────
-// DELETE GUDANG (DENGAN ERROR HANDLING FK)
+// DELETE GUDANG (error FK ditangani di helper handle)
 // ─────────────────────────────────────────────
-exports.deleteGudang = (req, res) => {
-  const { id } = req.params;
-
-  const sql = `
-    DELETE FROM gudang
-    WHERE id = ?
-  `;
-
-  db.query(sql, [id], (err, result) => {
-    if (err) {
-      // Handle foreign key constraint error
-      if (err.code === "ER_ROW_IS_REFERENCED_2") {
-        return res.status(400).json({
-          message:
-            "Gudang masih digunakan dalam transaksi sehingga tidak dapat dihapus",
-        });
-      }
-
-      console.error("ERROR DELETE GUDANG:", err);
-      return res.status(500).json({
-        message: "Gagal menghapus gudang",
-      });
-    }
-
-    if (result.affectedRows === 0) {
-      return res.status(404).json({
-        message: "Gudang tidak ditemukan",
-      });
-    }
-
-    res.json({
-      message: "Gudang berhasil dihapus",
-    });
-  });
-};
+exports.deleteGudang = handle("Menghapus gudang", async (req, res) => {
+  const [result] = await db.query("DELETE FROM gudang WHERE id = ?", [req.params.id]);
+  if (result.affectedRows === 0) throw new HttpError(404, "Gudang tidak ditemukan");
+  res.json({ message: "Gudang berhasil dihapus" });
+});

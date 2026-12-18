@@ -1,258 +1,111 @@
 const db = require("../config/database");
+const {
+  withTransaction,
+  syncBarangStok,
+  tambahStok,
+  handle,
+  HttpError,
+} = require("../utils/helpers");
 
 // ─────────────────────────────────────────────
-// CREATE BARANG
+// CREATE BARANG (opsional langsung isi stok awal ke gudang)
 // ─────────────────────────────────────────────
-exports.createBarang = (req, res) => {
+exports.createBarang = handle("Menambahkan barang", async (req, res) => {
   const { nama_barang, kategori_id, supplier_id, harga, stok, gudang_id } =
     req.body;
 
-  const sql = `
-    INSERT INTO barang
-    (nama_barang, kategori_id, supplier_id, harga, stok)
-    VALUES (?, ?, ?, ?, ?)
-  `;
+  if (!nama_barang) throw new HttpError(400, "Nama barang wajib diisi");
 
-  db.query(
-    sql,
-    [
-      nama_barang,
-      kategori_id || null,
-      supplier_id || null,
-      harga || 0,
-      stok || 0,
-    ],
-    (err, result) => {
-      if (err) {
-        console.error("ERROR CREATE BARANG:", err);
-        return res.status(500).json({ message: "Gagal menambahkan barang" });
-      }
+  const stokAwal = Number(stok) || 0;
+  if (stokAwal < 0) throw new HttpError(400, "Stok tidak boleh negatif");
+  if (stokAwal > 0 && !gudang_id) {
+    throw new HttpError(400, "Pilih gudang untuk stok awal");
+  }
 
-      const newBarangId = result.insertId;
+  const id = await withTransaction(async (conn) => {
+    const [result] = await conn.query(
+      `INSERT INTO barang (nama_barang, kategori_id, supplier_id, harga, stok)
+       VALUES (?, ?, ?, ?, 0)`,
+      [nama_barang, kategori_id || null, supplier_id || null, Number(harga) || 0],
+    );
+    const newId = result.insertId;
 
-      // ──────────────────────────────────────────────
-      // KALAU TIDAK ADA GUDANG / STOK → SKIP SYNC
-      // ──────────────────────────────────────────────
-      if (!gudang_id || !stok || stok <= 0) {
-        return res.json({
-          message: "Barang berhasil ditambahkan",
-          id: newBarangId,
-        });
-      }
+    if (stokAwal > 0) {
+      await tambahStok(conn, newId, gudang_id, stokAwal);
+      await syncBarangStok(conn, newId);
+    }
+    return newId;
+  });
 
-      // ──────────────────────────────────────────────
-      // UPDATE STOK GUDANG KALAU SUDAH ADA
-      // ──────────────────────────────────────────────
-      const updateStok = `
-        UPDATE stok_gudang
-        SET stok = stok + ?
-        WHERE barang_id = ? AND gudang_id = ?
-      `;
-
-      // ──────────────────────────────────────────
-      // HELPER: SYNC barang.stok DARI stok_gudang
-      // ──────────────────────────────────────────
-      const syncBarangStok = (callback) => {
-        const syncSql = `
-          UPDATE barang
-          SET stok = (
-            SELECT COALESCE(SUM(stok), 0)
-            FROM stok_gudang
-            WHERE barang_id = ?
-          )
-          WHERE id = ?
-        `;
-        db.query(syncSql, [newBarangId, newBarangId], callback);
-      };
-
-      db.query(updateStok, [stok, newBarangId, gudang_id], (err2, result2) => {
-        if (err2) {
-          console.error("ERROR UPDATE STOK GUDANG:", err2);
-          return res.status(500).json({
-            message: "Barang tersimpan tapi gagal sync stok gudang",
-          });
-        }
-
-        // ──────────────────────────────────────────
-        // KALAU SUDAH ADA → SYNC barang.stok LALU RETURN
-        // ──────────────────────────────────────────
-        if (result2.affectedRows > 0) {
-          return syncBarangStok((err3) => {
-            if (err3) console.error("ERROR SYNC BARANG:", err3);
-            return res.json({
-              message: "Barang berhasil ditambahkan",
-              id: newBarangId,
-            });
-          });
-        }
-
-        // ──────────────────────────────────────────
-        // BELUM ADA → INSERT BARU KE STOK GUDANG
-        // ──────────────────────────────────────────
-        const insertStok = `
-            INSERT INTO stok_gudang (barang_id, gudang_id, stok)
-            VALUES (?, ?, ?)
-          `;
-
-        db.query(insertStok, [newBarangId, gudang_id, stok], (err3) => {
-          if (err3) {
-            console.error("ERROR INSERT STOK GUDANG:", err3);
-            return res.status(500).json({
-              message: "Barang tersimpan tapi gagal insert stok gudang",
-            });
-          }
-
-          // ✅ SYNC barang.stok
-          syncBarangStok((err4) => {
-            if (err4) console.error("ERROR SYNC BARANG:", err4);
-            return res.json({
-              message: "Barang berhasil ditambahkan",
-              id: newBarangId,
-            });
-          });
-        });
-      });
-    },
-  );
-};
+  res.json({ message: "Barang berhasil ditambahkan", id });
+});
 
 // ─────────────────────────────────────────────
 // GET ALL BARANG
 // ─────────────────────────────────────────────
-exports.getBarang = (req, res) => {
-  const sql = `
-    SELECT 
+exports.getBarang = handle("Mengambil data barang", async (req, res) => {
+  const [rows] = await db.query(`
+    SELECT
       barang.*,
       kategori.nama_kategori,
       COALESCE(s_masuk.nama_supplier, s_barang.nama_supplier) AS nama_supplier
     FROM barang
-    LEFT JOIN kategori 
-      ON barang.kategori_id = kategori.id
+    LEFT JOIN kategori ON barang.kategori_id = kategori.id
     LEFT JOIN (
       SELECT barang_id, supplier_id
       FROM barang_masuk
-      WHERE id IN (
-        SELECT MAX(id) FROM barang_masuk GROUP BY barang_id
-      )
+      WHERE id IN (SELECT MAX(id) FROM barang_masuk GROUP BY barang_id)
     ) bm_last ON bm_last.barang_id = barang.id
-    LEFT JOIN suppliers s_masuk
-      ON bm_last.supplier_id = s_masuk.id
-    LEFT JOIN suppliers s_barang
-      ON barang.supplier_id = s_barang.id
+    LEFT JOIN suppliers s_masuk ON bm_last.supplier_id = s_masuk.id
+    LEFT JOIN suppliers s_barang ON barang.supplier_id = s_barang.id
     ORDER BY barang.id DESC
-  `;
-
-  db.query(sql, (err, rows) => {
-    if (err) {
-      console.error("ERROR GET BARANG:", err);
-      return res.status(500).json({ message: "Gagal mengambil data barang" });
-    }
-    res.json(rows);
-  });
-};
+  `);
+  res.json(rows);
+});
 
 // ─────────────────────────────────────────────
 // UPDATE BARANG
+// Stok TIDAK diubah di sini: stok = total stok_gudang.
 // ─────────────────────────────────────────────
-exports.updateBarang = (req, res) => {
+exports.updateBarang = handle("Update barang", async (req, res) => {
   const { id } = req.params;
-  const { nama_barang, kategori_id, supplier_id, harga, stok } = req.body;
+  const { nama_barang, kategori_id, supplier_id, harga } = req.body;
 
-  const sql = `
-    UPDATE barang
-    SET
-      nama_barang = ?,
-      kategori_id = ?,
-      supplier_id = ?,
-      harga = ?,
-      stok = ?
-    WHERE id = ?
-  `;
+  if (!nama_barang) throw new HttpError(400, "Nama barang wajib diisi");
 
-  db.query(
-    sql,
-    [
-      nama_barang,
-      kategori_id || null,
-      supplier_id || null,
-      harga || 0,
-      stok || 0,
-      id,
-    ],
-    (err, result) => {
-      if (err) {
-        console.error("ERROR UPDATE BARANG:", err);
-        return res.status(500).json({ message: "Gagal update barang" });
-      }
-      if (result.affectedRows === 0) {
-        return res.status(404).json({ message: "Barang tidak ditemukan" });
-      }
-      res.json({ message: "Barang berhasil diupdate" });
-    },
+  const [result] = await db.query(
+    `UPDATE barang
+     SET nama_barang = ?, kategori_id = ?, supplier_id = ?, harga = ?
+     WHERE id = ?`,
+    [nama_barang, kategori_id || null, supplier_id || null, Number(harga) || 0, id],
   );
-};
+
+  if (result.affectedRows === 0) {
+    throw new HttpError(404, "Barang tidak ditemukan");
+  }
+  res.json({ message: "Barang berhasil diupdate" });
+});
 
 // ─────────────────────────────────────────────
-// DELETE BARANG (cascade manual via transaction)
+// DELETE BARANG (hapus semua data terkait dalam 1 transaksi)
 // ─────────────────────────────────────────────
-exports.deleteBarang = (req, res) => {
+exports.deleteBarang = handle("Menghapus barang", async (req, res) => {
   const { id } = req.params;
 
-  db.getConnection((errConn, connection) => {
-    if (errConn) {
-      console.error("ERROR GET CONNECTION:", errConn);
-      return res.status(500).json({ message: "Gagal koneksi ke database" });
+  const deleted = await withTransaction(async (conn) => {
+    for (const table of [
+      "stok_gudang",
+      "barang_masuk",
+      "barang_keluar",
+      "mutasi_gudang",
+      "purchase_order",
+    ]) {
+      await conn.query(`DELETE FROM ${table} WHERE barang_id = ?`, [id]);
     }
-
-    connection.beginTransaction((errTx) => {
-      if (errTx) {
-        connection.release();
-        console.error("ERROR BEGIN TRANSACTION:", errTx);
-        return res.status(500).json({ message: "Gagal memulai transaksi" });
-      }
-
-      const deleteSteps = [
-        "DELETE FROM stok_gudang    WHERE barang_id = ?",
-        "DELETE FROM barang_masuk   WHERE barang_id = ?",
-        "DELETE FROM barang_keluar  WHERE barang_id = ?",
-        "DELETE FROM mutasi_gudang  WHERE barang_id = ?",
-        "DELETE FROM purchase_order WHERE barang_id = ?",
-        "DELETE FROM barang         WHERE id = ?",
-      ];
-
-      const runNext = (index) => {
-        if (index >= deleteSteps.length) {
-          connection.commit((errCommit) => {
-            connection.release();
-            if (errCommit) {
-              console.error("ERROR COMMIT:", errCommit);
-              return res
-                .status(500)
-                .json({ message: "Gagal menyimpan perubahan" });
-            }
-            return res.json({
-              message: "Barang dan semua data terkait berhasil dihapus",
-            });
-          });
-          return;
-        }
-
-        connection.query(deleteSteps[index], [id], (errQuery) => {
-          if (errQuery) {
-            connection.rollback(() => {
-              connection.release();
-              console.error(`ERROR STEP ${index}:`, errQuery);
-              return res
-                .status(500)
-                .json({ message: "Gagal menghapus barang" });
-            });
-            return;
-          }
-          runNext(index + 1);
-        });
-      };
-
-      runNext(0);
-    });
+    const [result] = await conn.query("DELETE FROM barang WHERE id = ?", [id]);
+    return result.affectedRows;
   });
-};
+
+  if (!deleted) throw new HttpError(404, "Barang tidak ditemukan");
+  res.json({ message: "Barang dan semua data terkait berhasil dihapus" });
+});
